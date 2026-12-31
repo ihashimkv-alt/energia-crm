@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+:root {
+  --brand-navy: #17365d;
+  --brand-navy-dark: #0e2440;
+  --brand-accent: #0284c7;
+  --brand-accent-light: #38bdf8;
+  --surface: #f4f7fb;
+  --card: #ffffff;
+  --border: #e2e8f0;
+  --text: #0f172a;
+  --muted: #64748b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--surface);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter,
+    "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Prevent iOS Safari auto-zoom on form focus */
+@media (max-width: 768px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* Crisp custom scrollbars for wide Excel-like grids */
+.grid-scroll::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+.grid-scroll::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+.grid-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+}
+.grid-scroll::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Print-to-PDF support for Daily Visit Report & Customer Creation Sheet */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+  .print-area {
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+}

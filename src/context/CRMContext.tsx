@@ -33,6 +33,11 @@ import {
   uid,
 } from "@/lib/utils";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import {
+  loadCRMStateFromSupabase,
+  pushCRMStateToSupabase,
+} from "@/lib/supabase/sync";
+import { AuthGate } from "@/components/AuthGate";
 
 const STORAGE_KEY = "energia_crm_state_v1";
 
@@ -42,6 +47,9 @@ interface CRMContextValue {
   setActiveYear: (y: number) => void;
   hydrated: boolean;
   cloudConnected: boolean;
+  syncStatus: "idle" | "syncing" | "synced" | "error";
+  syncNow: () => Promise<void>;
+  signOut: () => Promise<void>;
   notifications: ReturnType<typeof computeNotifications>;
   unreadCount: number;
   markNotificationsRead: () => void;
@@ -169,6 +177,10 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<CRMState>(() => createInitialCRMState());
   const [activeYear, setActiveYear] = useState<number>(2027);
   const [hydrated, setHydrated] = useState(false);
+  const [authChecked, setAuthChecked] = useState(!isSupabaseConfigured());
+  const [isAuthed, setIsAuthed] = useState(!isSupabaseConfigured());
+  const [cloudLoaded, setCloudLoaded] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<"idle" | "syncing" | "synced" | "error">("idle");
   const [lastReadKey, setLastReadKey] = useState("");
   const cloudConfigured = isSupabaseConfigured();
 
@@ -206,30 +218,75 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Optional Supabase session check when env vars exist
-  useEffect(() => {
+  // Optional Supabase session check & initial cloud load when env vars exist
+  const fetchCloudState = useCallback(async () => {
     if (!cloudConfigured) return;
     try {
       const sb = createClient();
-      sb.auth.getUser().then(({ data }) => {
-        if (data?.user) {
-          setState((prev) => ({
-            ...prev,
-            current_user: {
-              name:
-                (data.user.user_metadata?.full_name as string) ||
-                data.user.email?.split("@")[0] ||
-                "Hashim",
-              email: data.user.email || "",
-              role: "admin",
-            },
-          }));
-        }
+      const { data } = await sb.auth.getUser();
+      if (!data?.user) {
+        setIsAuthed(false);
+        setAuthChecked(true);
+        return;
+      }
+      setIsAuthed(true);
+      setAuthChecked(true);
+      setSyncStatus("syncing");
+      const remote = await loadCRMStateFromSupabase(sb);
+      setState({
+        ...remote,
+        current_user: {
+          name:
+            (data.user.user_metadata?.full_name as string) ||
+            data.user.email?.split("@")[0] ||
+            "Hashim",
+          email: data.user.email || "",
+          role: "admin",
+        },
       });
+      const active = remote.fiscal_years.find((f) => f.is_active);
+      if (active) setActiveYear(active.year);
+      setCloudLoaded(true);
+      setSyncStatus("synced");
     } catch {
-      // fall back silently
+      setSyncStatus("error");
+      setAuthChecked(true);
     }
   }, [cloudConfigured]);
+
+  useEffect(() => {
+    if (!cloudConfigured) return;
+    fetchCloudState();
+  }, [cloudConfigured, fetchCloudState]);
+
+  const syncNow = useCallback(async () => {
+    if (!cloudConfigured || !isAuthed) return;
+    try {
+      setSyncStatus("syncing");
+      const sb = createClient();
+      await pushCRMStateToSupabase(sb, state);
+      setSyncStatus("synced");
+    } catch {
+      setSyncStatus("error");
+    }
+  }, [cloudConfigured, isAuthed, state]);
+
+  const signOut = useCallback(async () => {
+    if (!cloudConfigured) return;
+    const sb = createClient();
+    await sb.auth.signOut();
+    setIsAuthed(false);
+    setCloudLoaded(false);
+  }, [cloudConfigured]);
+
+  // Debounced auto-sync to Supabase after cloud state has loaded
+  useEffect(() => {
+    if (!cloudConfigured || !isAuthed || !cloudLoaded || !hydrated) return;
+    const timer = setTimeout(() => {
+      syncNow();
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [state, cloudConfigured, isAuthed, cloudLoaded, hydrated, syncNow]);
 
   // Persist locally on every update
   useEffect(() => {
@@ -921,6 +978,9 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
     setActiveYear,
     hydrated,
     cloudConnected: cloudConfigured,
+    syncStatus,
+    syncNow,
+    signOut,
     notifications,
     unreadCount,
     markNotificationsRead,
@@ -972,6 +1032,18 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
     importBackupJSON,
     resetAllData,
   };
+
+  if (cloudConfigured && !authChecked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f4f7fb] text-sm font-medium text-slate-500">
+        Connecting to Energia Cloud...
+      </div>
+    );
+  }
+
+  if (cloudConfigured && !isAuthed) {
+    return <AuthGate onAuthenticated={() => fetchCloudState()} />;
+  }
 
   return <CRMContext.Provider value={value}>{children}</CRMContext.Provider>;
 }
